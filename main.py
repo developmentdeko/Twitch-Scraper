@@ -1,107 +1,107 @@
-#necessary imports
-from functions import get_follower_count, scrape_twitch_about, scrape_twitter_profile, extract_emails, scrape_youtube, get_live_streams, is_valid_email
+# necessary imports
+from functions import (
+    get_follower_count,
+    scrape_twitch_about,
+    scrape_twitter_profile,
+    extract_emails,
+    scrape_youtube,
+    get_live_streams,
+    is_valid_email,
+)
 import pandas as pd
 from tqdm import tqdm
 import logging
 
-access_token = "" #TODO: paste your access token here
-client_id = "" #TODO: paste your client_id here
-minimum_follower = 50000
-game_id = "516575" #TODO: paste the game id you want to filter from
-output_file_name = "Example.csv" #TODO: file name of the output, make sure to include .csv
+# Konfiguration
+access_token = "355cs9aizohb6v95j022xq6nf9rvv3"
+client_id = "rgbyjf10jt3xgojwmsm4arjzfbiskm"
+minimum_follower = 20000
+game_id = "509672"
+output_file_name = "scraped_tv_follower20k.csv"
 
-streams = get_live_streams(game_id, client_id=client_id, access_token=access_token) #making the api request to get the list of live streamers
+max_accounts_to_check = 1000  # Gesamtanzahl der zu prüfenden Accounts (unabhängig von Email)
 
-#Initialising empty lists to store values
-username = []
-followers = []
-viewer_count = []
-language = []
-game_name = []
-discord = []
-youtube = []
-gmail = []
-streamers = []
+# --- Phase 1: Streams abrufen ---
+streams = get_live_streams(game_id, client_id=client_id, access_token=access_token)
 
-for i in tqdm(range(len(streams)), desc="Collecting streamer list"):
-    """
-    Iterating over the API response and appending details of streamers with more than the specified number of followers to a list
-    """
-    follower = get_follower_count(client_id, access_token, user_id=streams[i]['user_id'])  #function to get follower count
-    if follower > minimum_follower:
-        streamer_info = {"user_name": streams[i]['user_name'], "viewer_count": streams[i]['viewer_count'], #Data format of the appended values
-                         "language": streams[i]['language'], 'game_name': streams[i]['game_name'],
-                         'followers': follower}
-        streamers.append(streamer_info)
+# Container für Endresultat
+username, followers, viewer_count = [], [], []
+language, game_name, discord, youtube, gmail = [], [], [], [], []
 
+checked = 0  # wie viele Accounts bisher geprüft
 
-logging.info("Done collecting streamers with more than %d followers", minimum_follower)
-logging.info("Colelcting other info")
-for i in tqdm(range(len(streamers)), desc="Getting more info"):
-    """
-    Looping over the chosen streamers to get additional info
-    """
-    #Initializing empty lists to store different links and sets to prevent duplicate links
+# --- Phase 2: Durchgehen & Emails filtern ---
+for s in tqdm(streams, desc="Checking accounts"):
+    if checked >= max_accounts_to_check:
+        break  # nicht mehr als erlaubt prüfen
+
+    follower = get_follower_count(client_id, access_token, user_id=s.get("user_id"))
+    if not (follower and follower > minimum_follower):
+        continue  # überspringen, wenn Follower zu gering
+
+    checked += 1  # Account zählt als "geprüft"
+
     yt_links = set()
     dc_links = []
     twitter_links = []
     mails_found = set()
-    #appending values
-    username.append(streamers[i]['user_name'])
-    followers.append(streamers[i]['followers'])
-    viewer_count.append(streamers[i]['viewer_count'])
-    language.append(streamers[i]['language'])
-    game_name.append(streamers[i]['game_name'])
-    response = scrape_twitch_about(f"https://www.twitch.tv/{streamers[i]['user_name']}/about") #Scraping their twitch about section
-    socials = response.get('links', [])
-    mail = response.get('emails', [])
-    mails_found.update(mail)
-    if len(socials) == 0: #checking the absence of any socials
-        discord.append("Couldn't find discord")
-        youtube.append("Couldn't find youtube")
-        if len(mails_found) > 0:
-            gmail.append(', '.join(str(element) for element in mails_found))
-            continue
-        else:
-            gmail.append("Couldn't find a valid mail")
-            continue
-    #Collecting socials
-    for social_links in socials:
-        if "youtube" in str(social_links).lower():
-            yt_links.add(social_links)
-        if "discord" in str(social_links).lower():
-            dc_links.append(social_links)
-        if "x" in str(social_links).lower() or "twitter" in str(social_links).lower():
-            twitter_links.append(social_links)
 
-    if len(yt_links) == 0:
-        youtube.append("Couldn't find youtube")
-    else:
-        youtube.append(", ".join(str(link) for link in yt_links))
-    if len(dc_links) == 0:
-        discord.append("Couldn't find discord")
-    else:
-        discord.append(dc_links[0])
+    # Twitch About scrapen
+    about = scrape_twitch_about(f"https://www.twitch.tv/{s['user_name']}/about") or {}
+    socials = about.get('links', []) or []
+    mails_found.update(about.get('emails', []) or [])
 
-    if len(twitter_links) > 0:
-        bio = scrape_twitter_profile(twitter_links[0])['bio'] #Scraping twitter bio if present
-        mail = extract_emails(bio)
-        if mail:
-            mails_found.update(mail)
-    if len(yt_links) > 0:
-        mails_found.update(scrape_youtube(yt_links)) #Scraping youtube if present
-    if len(mails_found) == 0:
-        gmail.append("Couldn't find a valid mail")
-    else:
-        valid_mails = list(filter(is_valid_email, set(mails_found))) #Filters out the invalid mails
-        if valid_mails:
-            gmail.append(",".join([i for i in set(mails_found) if is_valid_email(i)]))
-        else:
-            gmail.append("Couldn't find a valid mail")
+    # Social Links kategorisieren
+    for link in socials:
+        l = str(link).lower()
+        if "youtube" in l:
+            yt_links.add(link)
+        elif "discord" in l:
+            dc_links.append(link)
+        elif "x.com" in l:
+            twitter_links.append(link)
 
-#Output structure
-datas = {"Username": username, "Followers": followers, "Viewer_count": viewer_count, "Language": language,
-         "Game": game_name, "Discord": discord, "Youtube": youtube, "Contact": gmail}
+    # Twitter Bio scrapen
+    if twitter_links:
+        try:
+            bio = scrape_twitter_profile(twitter_links[0]).get('bio', '')
+            if bio:
+                mails_found.update(extract_emails(bio) or [])
+        except Exception as e:
+            logging.warning("Twitter scraping failed for %s: %s", s['user_name'], e)
 
-df = pd.DataFrame(datas)
-df.to_csv(path_or_buf=output_file_name, index=False)
+    # YouTube About scrapen
+    if yt_links:
+        try:
+            mails_found.update(scrape_youtube(yt_links))
+        except Exception as e:
+            logging.warning("YouTube scraping failed for %s: %s", s['user_name'], e)
+
+    # Nur speichern, wenn Email vorhanden
+    valid_mails = [m for m in set(mails_found) if is_valid_email(m)]
+    if not valid_mails:
+        continue  # kein Eintrag ohne Email
+
+    # Daten speichern
+    username.append(s["user_name"])
+    followers.append(follower)
+    viewer_count.append(s["viewer_count"])
+    language.append(s["language"])
+    game_name.append(s["game_name"])
+    youtube.append(", ".join(str(l) for l in yt_links) if yt_links else "Couldn't find youtube")
+    discord.append(dc_links[0] if dc_links else "Couldn't find discord")
+    gmail.append(",".join(sorted(set(valid_mails))))
+
+# --- CSV schreiben ---
+datas = {
+    "Username": username,
+    "Followers": followers,
+    "Viewer_count": viewer_count,
+    "Language": language,
+    "Game": game_name,
+    "Discord": discord,
+    "Youtube": youtube,
+    "Contact": gmail
+}
+pd.DataFrame(datas).to_csv(output_file_name, index=False)
+print(f"Done. Checked {checked} accounts, saved {len(username)} with email.")
