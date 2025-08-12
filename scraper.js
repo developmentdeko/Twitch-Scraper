@@ -12,7 +12,7 @@ async function scrapeTwitchAbout(url) {
         return Array.from(document.querySelectorAll('a[href]'))
             .map(a => a.href)
             .filter(link =>
-                link.includes('twitter.com') ||
+                link.includes('x.com') ||
                 link.includes('instagram.com') ||
                 link.includes('youtube.com') ||
                 link.includes('tiktok.com') ||
